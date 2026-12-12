@@ -47,6 +47,11 @@ export async function loginWithOAuth2Popup(pb, options = {}) {
     }
     catch (err) {
         popup?.close();
+        // The SDK wraps whatever urlCallback throws in a ClientResponseError.
+        const inner = err;
+        const cause = inner?.originalError ?? inner?.cause;
+        if (cause instanceof PopupBlockedError)
+            throw cause;
         throw err;
     }
 }

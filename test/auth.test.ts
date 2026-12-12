@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ClientResponseError } from 'pocketbase';
 import {
   withAccountChooser, loginOptions, fetchLoginOptions, loginWithOAuth2Popup,
   loginErrorMessage, PopupBlockedError, POPUP_BLOCKED_MESSAGE,
@@ -27,7 +28,12 @@ function fakePb(opts: { fail?: unknown; log?: string[] } = {}) {
         authWithOAuth2: async (cfg: any) => {
           opts.log?.push('auth');
           seen.provider = cfg.provider;
-          await cfg.urlCallback('https://accounts.google.com/o/oauth2/auth?client_id=x');
+          try {
+            await cfg.urlCallback('https://accounts.google.com/o/oauth2/auth?client_id=x');
+          } catch (e) {
+            // like the real SDK: wraps whatever urlCallback threw
+            throw new ClientResponseError({ status: 0, originalError: e });
+          }
           if (opts.fail) throw opts.fail;
           return { token: 't', record: { id: 'r' } };
         },
@@ -113,6 +119,8 @@ test('falls back to a second window.open when the empty popup was blocked', asyn
 test('throws PopupBlockedError when no window can be opened', async () => {
   fakeWindow([null, null]);
   await assert.rejects(loginWithOAuth2Popup(fakePb().pb), PopupBlockedError);
+  fakeWindow([null, null]);
+  await assert.rejects(loginWithOAuth2Popup(fakePb().pb), (e) => e instanceof PopupBlockedError);
 });
 
 test('error texts', () => {
