@@ -30,21 +30,20 @@ All exports come from `@ms/pocketbase-auth`.
 `popupFeatures` (`'width=520,height=640'`), `requestKey` (unique per call).
 `selectAccount` defaults to `true` only for the `google` provider.
 
-Calling `loginWithOAuth2Popup` again while a login is pending (double click)
-returns the same promise and opens no second popup.
+A new call supersedes a login that is still pending (double click, or the
+user closed the popup and clicks again): the old request is cancelled via
+`pb.cancelRequest`, a fresh login starts in the same named popup, and the
+earlier call's promise follows the newer call's result (no error shown for the
+first handler). This works across `pb` instances, providers and collections.
+`pb.cancelRequest` only works while SDK auto-cancellation is enabled (the
+default), not after `pb.autoCancellation(false)`.
 
 **If the user closes the popup, the promise never settles** (the SDK gives no
-signal for that), so do not lock the button forever. Pass a `requestKey` and
-call `pb.cancelRequest(requestKey)` (for example on a timeout) to reject the
-promise and let the SDK clean up. Without a custom key each call uses its own
-unique key, so a login never auto-cancels unrelated requests such as
-`fetchLoginOptions`.
-
-**Call `loginWithOAuth2Popup` directly from the click handler, before any
-`await`.** The popup is opened synchronously because Safari blocks popups
-opened after an await. The provider URL is put into the popup as soon as
-PocketBase has it. If the empty popup was blocked, a second `window.open` is
-tried; if that fails too, a `PopupBlockedError` is thrown.
+signal for that), so do not lock the button forever: clicking again supersedes
+it. Alternatively pass your own `requestKey` and call
+`pb.cancelRequest(requestKey)` (for example on a timeout) to reject it. Each
+call uses its own unique key, so a login never auto-cancels unrelated requests
+such as `fetchLoginOptions`.
 
 ## Usage
 

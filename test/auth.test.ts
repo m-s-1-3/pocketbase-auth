@@ -18,9 +18,14 @@ function fakeWindow(results: (Popup | null)[]) {
 }
 
 // pb whose authWithOAuth2 hands out a URL, then resolves or rejects.
-function fakePb(opts: { fail?: unknown; log?: string[]; gate?: Promise<void> } = {}) {
-  const seen: any = { authCalls: 0, keys: [] };
+function fakePb(opts: { fail?: unknown; log?: string[]; gates?: (Promise<void> | undefined)[] } = {}) {
+  const seen: any = { authCalls: 0, keys: [], cancelled: [] };
+  const aborts = new Map<string, (e: unknown) => void>();
   const pb = {
+    cancelRequest: (key: string) => {
+      seen.cancelled.push(key);
+      aborts.get(key)?.(new ClientResponseError({ isAbort: true }));
+    },
     collection: (name: string) => {
       seen.collection = name;
       return {
@@ -29,6 +34,8 @@ function fakePb(opts: { fail?: unknown; log?: string[]; gate?: Promise<void> } =
           opts.log?.push('auth');
           seen.provider = cfg.provider;
           seen.authCalls++;
+          const aborted = new Promise<never>((_, rej) => aborts.set(cfg.requestKey, rej));
+          aborted.catch(() => {});
           seen.keys.push(cfg.requestKey);
           try {
             await cfg.urlCallback('https://accounts.google.com/o/oauth2/auth?client_id=x');
@@ -36,7 +43,10 @@ function fakePb(opts: { fail?: unknown; log?: string[]; gate?: Promise<void> } =
             // like the real SDK: wraps whatever urlCallback threw
             throw new ClientResponseError(e);
           }
-          if (opts.gate) await opts.gate;
+          const gate = opts.gates?.shift();
+          if (gate) {
+            await Promise.race([gate, aborted]);
+          }
           if (opts.fail) throw opts.fail;
           return { token: 't', record: { id: 'r' } };
         },
@@ -152,21 +162,54 @@ test('selectAccount defaults to false for providers other than google', async ()
   assert.equal(new URL(forced.location.href).searchParams.get('prompt'), 'select_account');
 });
 
-test('re-entrant calls share one popup and one request', async () => {
-  const calls = fakeWindow([newPopup(), newPopup()]);
-  let release!: () => void;
-  const gate = new Promise<void>((r) => { release = r; });
-  const { pb, seen } = fakePb({ gate });
+test('a new call supersedes a pending login (closed popup) and both follow its result', async () => {
+  const popup = newPopup();
+  const calls = fakeWindow([popup, popup]);
+  const never = new Promise<void>(() => {});
+  const { pb, seen } = fakePb({ gates: [never, undefined] });
   const first = loginWithOAuth2Popup(pb);
   const second = loginWithOAuth2Popup(pb);
-  assert.equal(second, first);
-  release();
-  await first;
-  assert.equal(calls.length, 1);
-  assert.equal(seen.authCalls, 1);
-  // settled: a new call starts a new login
-  await loginWithOAuth2Popup(fakePb().pb);
+  const [r1, r2] = await Promise.all([first, second]);
   assert.equal(calls.length, 2);
+  assert.equal(seen.authCalls, 2);
+  assert.notEqual(seen.keys[0], seen.keys[1]);
+  assert.deepEqual(seen.cancelled, [seen.keys[0]]);
+  assert.equal(popup.closed, false);
+  assert.equal(r1, r2);
+  assert.equal(r2.token, 't');
+});
+
+test('a superseded attempt follows the newer failure and the newer one closes the popup', async () => {
+  const popup = newPopup();
+  fakeWindow([popup, popup]);
+  const never = new Promise<void>(() => {});
+  const boom = new Error('x');
+  const { pb } = fakePb({ gates: [never, undefined], fail: boom });
+  const first = loginWithOAuth2Popup(pb);
+  const second = loginWithOAuth2Popup(pb);
+  await assert.rejects(first, (e) => e === boom);
+  await assert.rejects(second, (e) => e === boom);
+  assert.equal(popup.closed, true);
+});
+
+test('superseding works across different pb instances and providers', async () => {
+  fakeWindow([newPopup(), newPopup()]);
+  const never = new Promise<void>(() => {});
+  const a = fakePb({ gates: [never] });
+  const b = fakePb();
+  const first = loginWithOAuth2Popup(a.pb);
+  const second = loginWithOAuth2Popup(b.pb, { provider: 'github' });
+  await Promise.all([first, second]);
+  assert.equal(a.seen.cancelled.length, 1);
+  assert.equal(b.seen.cancelled.length, 0);
+});
+
+test('state is cleared after settling: a later call cancels nothing', async () => {
+  fakeWindow([newPopup(), newPopup()]);
+  const { pb, seen } = fakePb();
+  await loginWithOAuth2Popup(pb);
+  await loginWithOAuth2Popup(pb);
+  assert.deepEqual(seen.cancelled, []);
 });
 
 test('the in-flight login is cleared after a failure', async () => {

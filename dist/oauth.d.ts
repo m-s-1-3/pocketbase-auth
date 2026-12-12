@@ -51,12 +51,17 @@ export interface OAuth2PopupOptions {
  * popup is closed and the error is rethrown (a `PopupBlockedError` when the
  * browser allowed no window at all).
  *
- * Calling it again while a login is pending (double click) returns the same
- * promise and opens no second popup.
+ * A new call supersedes a login that is still pending (double click, or the
+ * user closed the popup and clicks again): the old request is cancelled with
+ * `pb.cancelRequest`, a fresh login starts in the same named popup, and the
+ * earlier call's promise follows the newer call's result instead of failing.
+ * Cancelling only works while the SDK's auto-cancellation is enabled (the
+ * default), not after `pb.autoCancellation(false)`.
  *
  * If the user closes the popup, the promise does NOT settle (the SDK gives no
- * signal for that). Do not lock your button forever: pass a `requestKey` and
- * call `pb.cancelRequest(requestKey)` (for example on a timeout or when you
- * notice the popup is gone) to reject the promise and let the SDK clean up.
+ * signal for that); a new click supersedes it, or call
+ * `pb.cancelRequest(requestKey)` with your own `requestKey` (for example on a
+ * timeout) to reject it. Each call uses its own request key, so a login never
+ * auto-cancels unrelated requests such as `fetchLoginOptions`.
  */
 export declare function loginWithOAuth2Popup(pb: PocketBase, options?: OAuth2PopupOptions): Promise<RecordAuthResponse<RecordModel>>;

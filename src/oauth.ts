@@ -54,7 +54,15 @@ export interface OAuth2PopupOptions {
   requestKey?: string;
 }
 
-let inFlight: Promise<RecordAuthResponse<RecordModel>> | null = null;
+interface Attempt {
+  key: string;
+  pb: PocketBase;
+  superseded: boolean;
+  next: Attempt | null;
+  run: Promise<RecordAuthResponse<RecordModel>>;
+}
+
+let current: Attempt | null = null;
 let keySeq = 0;
 
 /**
@@ -66,32 +74,53 @@ let keySeq = 0;
  * popup is closed and the error is rethrown (a `PopupBlockedError` when the
  * browser allowed no window at all).
  *
- * Calling it again while a login is pending (double click) returns the same
- * promise and opens no second popup.
+ * A new call supersedes a login that is still pending (double click, or the
+ * user closed the popup and clicks again): the old request is cancelled with
+ * `pb.cancelRequest`, a fresh login starts in the same named popup, and the
+ * earlier call's promise follows the newer call's result instead of failing.
+ * Cancelling only works while the SDK's auto-cancellation is enabled (the
+ * default), not after `pb.autoCancellation(false)`.
  *
  * If the user closes the popup, the promise does NOT settle (the SDK gives no
- * signal for that). Do not lock your button forever: pass a `requestKey` and
- * call `pb.cancelRequest(requestKey)` (for example on a timeout or when you
- * notice the popup is gone) to reject the promise and let the SDK clean up.
+ * signal for that); a new click supersedes it, or call
+ * `pb.cancelRequest(requestKey)` with your own `requestKey` (for example on a
+ * timeout) to reject it. Each call uses its own request key, so a login never
+ * auto-cancels unrelated requests such as `fetchLoginOptions`.
  */
 export function loginWithOAuth2Popup(
   pb: PocketBase,
   options: OAuth2PopupOptions = {},
 ): Promise<RecordAuthResponse<RecordModel>> {
-  if (inFlight) return inFlight;
-  const run = login(pb, options).finally(() => { inFlight = null; });
-  inFlight = run;
-  return run;
+  const key = options.requestKey ?? `oauth2-popup-${++keySeq}`;
+  const previous = current;
+  const attempt: Attempt = { key, pb, superseded: false, next: null, run: undefined as never };
+  current = attempt;
+  if (previous) {
+    previous.superseded = true;
+    previous.next = attempt;
+    previous.pb.cancelRequest(previous.key);
+  }
+  attempt.run = login(pb, options, key, () => attempt.superseded)
+    .catch((err) => {
+      if (attempt.superseded && attempt.next) return attempt.next.run;
+      throw err;
+    })
+    .finally(() => { if (current === attempt) current = null; });
+  return attempt.run;
 }
 
-async function login(pb: PocketBase, options: OAuth2PopupOptions): Promise<RecordAuthResponse<RecordModel>> {
+async function login(
+  pb: PocketBase,
+  options: OAuth2PopupOptions,
+  requestKey: string,
+  isSuperseded: () => boolean,
+): Promise<RecordAuthResponse<RecordModel>> {
   const {
     provider = 'google',
     collection = 'users',
     selectAccount = provider === 'google',
     popupName = 'oauth2-popup',
     popupFeatures = 'width=520,height=640',
-    requestKey = `oauth2-popup-${++keySeq}`,
   } = options;
 
   let popup: Window | null = window.open('', popupName, popupFeatures);
@@ -111,7 +140,8 @@ async function login(pb: PocketBase, options: OAuth2PopupOptions): Promise<Recor
       },
     });
   } catch (err) {
-    popup?.close();
+    // A superseding attempt reuses the same named window; leave it open.
+    if (!isSuperseded()) popup?.close();
     // The SDK wraps whatever urlCallback throws in a ClientResponseError.
     const cause = (err as { originalError?: unknown } | null)?.originalError;
     if (cause instanceof PopupBlockedError) throw cause;
