@@ -18,6 +18,8 @@ export function loginOptions(methods) {
 export async function fetchLoginOptions(pb, collection = 'users') {
     return loginOptions(await pb.collection(collection).listAuthMethods());
 }
+let inFlight = null;
+let keySeq = 0;
 /**
  * Sign in through an OAuth2 provider in a popup.
  *
@@ -26,13 +28,29 @@ export async function fetchLoginOptions(pb, collection = 'users') {
  * provider URL is put into the popup once PocketBase has it. On failure the
  * popup is closed and the error is rethrown (a `PopupBlockedError` when the
  * browser allowed no window at all).
+ *
+ * Calling it again while a login is pending (double click) returns the same
+ * promise and opens no second popup.
+ *
+ * If the user closes the popup, the promise does NOT settle (the SDK gives no
+ * signal for that). Do not lock your button forever: pass a `requestKey` and
+ * call `pb.cancelRequest(requestKey)` (for example on a timeout or when you
+ * notice the popup is gone) to reject the promise and let the SDK clean up.
  */
-export async function loginWithOAuth2Popup(pb, options = {}) {
-    const { provider = 'google', collection = 'users', selectAccount = true, popupName = 'oauth2-popup', popupFeatures = 'width=520,height=640', } = options;
-    const popup = window.open('', popupName, popupFeatures);
+export function loginWithOAuth2Popup(pb, options = {}) {
+    if (inFlight)
+        return inFlight;
+    const run = login(pb, options).finally(() => { inFlight = null; });
+    inFlight = run;
+    return run;
+}
+async function login(pb, options) {
+    const { provider = 'google', collection = 'users', selectAccount = provider === 'google', popupName = 'oauth2-popup', popupFeatures = 'width=520,height=640', requestKey = `oauth2-popup-${++keySeq}`, } = options;
+    let popup = window.open('', popupName, popupFeatures);
     try {
         return await pb.collection(collection).authWithOAuth2({
             provider,
+            requestKey,
             urlCallback: (url) => {
                 const target = selectAccount ? withAccountChooser(url) : url;
                 if (popup) {
@@ -40,7 +58,8 @@ export async function loginWithOAuth2Popup(pb, options = {}) {
                     return;
                 }
                 // The empty popup was blocked; try once more, now that the URL is known.
-                if (!window.open(target, popupName, popupFeatures))
+                popup = window.open(target, popupName, popupFeatures);
+                if (!popup)
                     throw new PopupBlockedError();
             },
         });
@@ -48,8 +67,7 @@ export async function loginWithOAuth2Popup(pb, options = {}) {
     catch (err) {
         popup?.close();
         // The SDK wraps whatever urlCallback throws in a ClientResponseError.
-        const inner = err;
-        const cause = inner?.originalError ?? inner?.cause;
+        const cause = err?.originalError;
         if (cause instanceof PopupBlockedError)
             throw cause;
         throw err;

@@ -18,8 +18,8 @@ function fakeWindow(results: (Popup | null)[]) {
 }
 
 // pb whose authWithOAuth2 hands out a URL, then resolves or rejects.
-function fakePb(opts: { fail?: unknown; log?: string[] } = {}) {
-  const seen: any = {};
+function fakePb(opts: { fail?: unknown; log?: string[]; gate?: Promise<void> } = {}) {
+  const seen: any = { authCalls: 0, keys: [] };
   const pb = {
     collection: (name: string) => {
       seen.collection = name;
@@ -28,12 +28,15 @@ function fakePb(opts: { fail?: unknown; log?: string[] } = {}) {
         authWithOAuth2: async (cfg: any) => {
           opts.log?.push('auth');
           seen.provider = cfg.provider;
+          seen.authCalls++;
+          seen.keys.push(cfg.requestKey);
           try {
             await cfg.urlCallback('https://accounts.google.com/o/oauth2/auth?client_id=x');
           } catch (e) {
             // like the real SDK: wraps whatever urlCallback threw
-            throw new ClientResponseError({ status: 0, originalError: e });
+            throw new ClientResponseError(e);
           }
+          if (opts.gate) await opts.gate;
           if (opts.fail) throw opts.fail;
           return { token: 't', record: { id: 'r' } };
         },
@@ -66,7 +69,7 @@ test('fetchLoginOptions reads the given collection', async () => {
 
 test('popup is opened synchronously, before pb is touched', async () => {
   const log: string[] = [];
-  fakeWindow([newPopup()]);
+  fakeWindow([]);
   (globalThis as any).window.open = () => { log.push('open'); return newPopup(); };
   const { pb } = fakePb({ log });
   const p = loginWithOAuth2Popup(pb);
@@ -118,9 +121,70 @@ test('falls back to a second window.open when the empty popup was blocked', asyn
 
 test('throws PopupBlockedError when no window can be opened', async () => {
   fakeWindow([null, null]);
-  await assert.rejects(loginWithOAuth2Popup(fakePb().pb), PopupBlockedError);
-  fakeWindow([null, null]);
   await assert.rejects(loginWithOAuth2Popup(fakePb().pb), (e) => e instanceof PopupBlockedError);
+});
+
+test('an SDK-wrapped non-popup error is rethrown as the wrapper, status preserved', async () => {
+  fakeWindow([newPopup()]);
+  const wrapped = new ClientResponseError({ status: 403, response: { message: 'nope' } });
+  await assert.rejects(loginWithOAuth2Popup(fakePb({ fail: wrapped }).pb), (e) => {
+    assert.equal(e, wrapped);
+    assert.equal((e as ClientResponseError).status, 403);
+    return true;
+  });
+});
+
+test('the fallback window is closed on failure', async () => {
+  const second = newPopup();
+  fakeWindow([null, second]);
+  await assert.rejects(loginWithOAuth2Popup(fakePb({ fail: new Error('x') }).pb));
+  assert.equal(second.closed, true);
+});
+
+test('selectAccount defaults to false for providers other than google', async () => {
+  const popup = newPopup();
+  fakeWindow([popup]);
+  await loginWithOAuth2Popup(fakePb().pb, { provider: 'github' });
+  assert.equal(popup.location.href, 'https://accounts.google.com/o/oauth2/auth?client_id=x');
+  const forced = newPopup();
+  fakeWindow([forced]);
+  await loginWithOAuth2Popup(fakePb().pb, { provider: 'github', selectAccount: true });
+  assert.equal(new URL(forced.location.href).searchParams.get('prompt'), 'select_account');
+});
+
+test('re-entrant calls share one popup and one request', async () => {
+  const calls = fakeWindow([newPopup(), newPopup()]);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const { pb, seen } = fakePb({ gate });
+  const first = loginWithOAuth2Popup(pb);
+  const second = loginWithOAuth2Popup(pb);
+  assert.equal(second, first);
+  release();
+  await first;
+  assert.equal(calls.length, 1);
+  assert.equal(seen.authCalls, 1);
+  // settled: a new call starts a new login
+  await loginWithOAuth2Popup(fakePb().pb);
+  assert.equal(calls.length, 2);
+});
+
+test('the in-flight login is cleared after a failure', async () => {
+  fakeWindow([newPopup(), newPopup()]);
+  await assert.rejects(loginWithOAuth2Popup(fakePb({ fail: new Error('x') }).pb));
+  await loginWithOAuth2Popup(fakePb().pb);
+});
+
+test('each call gets a unique requestKey; a custom one is passed through', async () => {
+  fakeWindow([newPopup(), newPopup(), newPopup()]);
+  const { pb, seen } = fakePb();
+  await loginWithOAuth2Popup(pb);
+  await loginWithOAuth2Popup(pb);
+  await loginWithOAuth2Popup(pb, { requestKey: 'mine' });
+  assert.equal(typeof seen.keys[0], 'string');
+  assert.ok(seen.keys[0]);
+  assert.notEqual(seen.keys[0], seen.keys[1]);
+  assert.equal(seen.keys[2], 'mine');
 });
 
 test('error texts', () => {

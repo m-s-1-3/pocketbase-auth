@@ -19,7 +19,7 @@ All exports come from `@ms/pocketbase-auth`.
 | Export | Purpose |
 |---|---|
 | `withAccountChooser(authUrl: string): string` | sets `prompt=select_account` so Google always shows the account chooser |
-| `loginOptions(methods): { google: boolean; password: boolean }` | maps the result of `listAuthMethods()`: Google is on when the OAuth2 provider `google` is enabled, password when password login is enabled |
+| `loginOptions(methods): AvailableLoginMethods` (`{ google: boolean; password: boolean }`) | maps the result of `listAuthMethods()`: Google is on when the OAuth2 provider `google` is enabled, password when password login is enabled |
 | `fetchLoginOptions(pb, collection = 'users')` | calls `listAuthMethods()` and maps it with `loginOptions` |
 | `loginWithOAuth2Popup(pb, options?)` | popup login, returns PocketBase's auth result; on error closes the popup and rethrows |
 | `loginErrorMessage(method: 'google' \| 'password', status?: number): string` | German user-facing text for a failed login (403, 400 with password, otherwise generic) |
@@ -27,7 +27,18 @@ All exports come from `@ms/pocketbase-auth`.
 
 `loginWithOAuth2Popup` options: `provider` (`'google'`), `collection`
 (`'users'`), `selectAccount` (`true`), `popupName` (`'oauth2-popup'`),
-`popupFeatures` (`'width=520,height=640'`).
+`popupFeatures` (`'width=520,height=640'`), `requestKey` (unique per call).
+`selectAccount` defaults to `true` only for the `google` provider.
+
+Calling `loginWithOAuth2Popup` again while a login is pending (double click)
+returns the same promise and opens no second popup.
+
+**If the user closes the popup, the promise never settles** (the SDK gives no
+signal for that), so do not lock the button forever. Pass a `requestKey` and
+call `pb.cancelRequest(requestKey)` (for example on a timeout) to reject the
+promise and let the SDK clean up. Without a custom key each call uses its own
+unique key, so a login never auto-cancels unrelated requests such as
+`fetchLoginOptions`.
 
 **Call `loginWithOAuth2Popup` directly from the click handler, before any
 `await`.** The popup is opened synchronously because Safari blocks popups
