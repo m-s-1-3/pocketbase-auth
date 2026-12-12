@@ -35,8 +35,15 @@ user closed the popup and clicks again): the old request is cancelled via
 `pb.cancelRequest`, a fresh login starts in the same named popup, and the
 earlier call's promise follows the newer call's result (no error shown for the
 first handler). This works across `pb` instances, providers and collections.
-`pb.cancelRequest` only works while SDK auto-cancellation is enabled (the
-default), not after `pb.autoCancellation(false)`.
+With `pb.autoCancellation(false)` the old realtime connection stays open
+until it ends on its own, but the earlier promise still settles. If the new
+call uses a different `popupName`, the old popup is closed.
+
+**Call `loginWithOAuth2Popup` directly from the click handler, before any
+`await`.** The popup is opened synchronously because Safari blocks popups
+opened after an await. The provider URL is put into the popup as soon as
+PocketBase has it. If the empty popup was blocked, a second `window.open` is
+tried; if that fails too, a `PopupBlockedError` is thrown.
 
 **If the user closes the popup, the promise never settles** (the SDK gives no
 signal for that), so do not lock the button forever: clicking again supersedes

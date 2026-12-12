@@ -238,3 +238,70 @@ test('error texts', () => {
   assert.equal(loginErrorMessage('google'), 'Anmeldung fehlgeschlagen.');
   assert.match(POPUP_BLOCKED_MESSAGE, /blockiert/);
 });
+
+// pb stub whose login calls urlCallback only when `fire()` is called, and whose cancelRequest is configurable.
+function manualPb(onCancel: () => void = () => {}) {
+  const pending: { cfg: any; fire: () => void; resolve: (v: unknown) => void }[] = [];
+  const pb = {
+    cancelRequest: onCancel,
+    collection: () => ({
+      authWithOAuth2: (cfg: any) => new Promise((resolve) => {
+        const idx = pending.length;
+        pending.push({ cfg, resolve, fire: () => cfg.urlCallback(`https://p.test/auth?state=${idx}`) });
+      }),
+    }),
+  };
+  return { pb: pb as any, pending };
+}
+
+test('a superseded attempt cannot navigate the shared popup late', async () => {
+  const hrefs: string[] = [];
+  const popup = { closed: false, close() { this.closed = true; }, location: { set href(v: string) { hrefs.push(v); } } };
+  const calls: unknown[][] = [];
+  (globalThis as any).window = { open: (...a: unknown[]) => { calls.push(a); return popup; } };
+  const { pb, pending } = manualPb();
+  const first = loginWithOAuth2Popup(pb);
+  const second = loginWithOAuth2Popup(pb);
+  pending[1].fire();
+  pending[0].fire(); // late callback of the abandoned attempt
+  assert.equal(hrefs.length, 1);
+  assert.match(hrefs[0], /state=1&/);
+  assert.equal(calls.length, 2);
+  pending[1].resolve({ token: 'new' });
+  assert.equal(((await second) as any).token, 'new');
+  assert.equal(((await first) as any).token, 'new');
+});
+
+test('the superseded promise settles even when cancelRequest does nothing', async () => {
+  fakeWindow([newPopup(), newPopup()]);
+  const { pb, pending } = manualPb(); // no-op cancel: old login() never settles
+  const first = loginWithOAuth2Popup(pb);
+  const second = loginWithOAuth2Popup(pb);
+  pending[1].resolve({ token: 'new' });
+  assert.equal(((await first) as any).token, 'new');
+  assert.equal(((await second) as any).token, 'new');
+  // late rejection of the abandoned login() must not surface
+  pending[0].resolve({ token: 'old' });
+  await new Promise((r) => setTimeout(r, 5));
+});
+
+test('a different popupName closes the superseded popup, the same name keeps it', async () => {
+  const a = newPopup();
+  const b = newPopup();
+  fakeWindow([a, b]);
+  const m = manualPb();
+  const first = loginWithOAuth2Popup(m.pb);
+  const second = loginWithOAuth2Popup(m.pb, { popupName: 'other' });
+  assert.equal(a.closed, true);
+  assert.equal(b.closed, false);
+  m.pending[1].resolve({ token: 't' });
+  await Promise.all([first, second]);
+  const c = newPopup();
+  fakeWindow([c, c]);
+  const m2 = manualPb();
+  const third = loginWithOAuth2Popup(m2.pb);
+  const fourth = loginWithOAuth2Popup(m2.pb);
+  assert.equal(c.closed, false);
+  m2.pending[1].resolve({ token: 't' });
+  await Promise.all([third, fourth]);
+});

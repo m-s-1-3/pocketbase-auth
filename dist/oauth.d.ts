@@ -42,6 +42,7 @@ export interface OAuth2PopupOptions {
      */
     requestKey?: string;
 }
+type AuthResult = RecordAuthResponse<RecordModel>;
 /**
  * Sign in through an OAuth2 provider in a popup.
  *
@@ -55,8 +56,9 @@ export interface OAuth2PopupOptions {
  * user closed the popup and clicks again): the old request is cancelled with
  * `pb.cancelRequest`, a fresh login starts in the same named popup, and the
  * earlier call's promise follows the newer call's result instead of failing.
- * Cancelling only works while the SDK's auto-cancellation is enabled (the
- * default), not after `pb.autoCancellation(false)`.
+ * The old request is cancelled so the SDK drops its realtime subscription;
+ * with `pb.autoCancellation(false)` that connection stays open until it ends
+ * on its own, but the earlier promise still settles with the newer result.
  *
  * If the user closes the popup, the promise does NOT settle (the SDK gives no
  * signal for that); a new click supersedes it, or call
@@ -64,4 +66,5 @@ export interface OAuth2PopupOptions {
  * timeout) to reject it. Each call uses its own request key, so a login never
  * auto-cancels unrelated requests such as `fetchLoginOptions`.
  */
-export declare function loginWithOAuth2Popup(pb: PocketBase, options?: OAuth2PopupOptions): Promise<RecordAuthResponse<RecordModel>>;
+export declare function loginWithOAuth2Popup(pb: PocketBase, options?: OAuth2PopupOptions): Promise<AuthResult>;
+export {};
