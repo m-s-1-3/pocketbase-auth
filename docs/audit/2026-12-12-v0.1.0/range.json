@@ -1,0 +1,28 @@
+{
+  "scope": "tag",
+  "ref": "v0.1.0",
+  "label": "v0.1.0",
+  "base": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "target": "008079c4d9db70d72d42eabc9b42d983b46f9328",
+  "full": true,
+  "files": [
+    ".gitignore",
+    "LICENSE",
+    "README.md",
+    "dist/index.d.ts",
+    "dist/index.js",
+    "dist/loginError.d.ts",
+    "dist/loginError.js",
+    "dist/oauth.d.ts",
+    "dist/oauth.js",
+    "package-lock.json",
+    "package.json",
+    "src/index.ts",
+    "src/loginError.ts",
+    "src/oauth.ts",
+    "test/auth.test.ts",
+    "test/dist.test.ts",
+    "tsconfig.json"
+  ],
+  "run": "008079c4d9db-76d3f8e1"
+}
