@@ -1,0 +1,38 @@
+{
+  "name": "@ms/pocketbase-auth",
+  "version": "0.1.0",
+  "description": "Google (OAuth2) login helpers for PocketBase — one framework-agnostic implementation for all apps.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsx --test test/*.test.ts",
+    "check:dist": "tsx --test test/dist.test.ts"
+  },
+  "peerDependencies": {
+    "pocketbase": ">=0.25"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "pocketbase": "^0.29.0",
+    "tsx": "^4.0.0",
+    "typescript": "^7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/m-s-1-3/pocketbase-auth.git"
+  }
+}
