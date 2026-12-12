@@ -241,13 +241,13 @@ test('error texts', () => {
 
 // pb stub whose login calls urlCallback only when `fire()` is called, and whose cancelRequest is configurable.
 function manualPb(onCancel: () => void = () => {}) {
-  const pending: { cfg: any; fire: () => void; resolve: (v: unknown) => void }[] = [];
+  const pending: { cfg: any; fire: () => void; resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = [];
   const pb = {
     cancelRequest: onCancel,
     collection: () => ({
-      authWithOAuth2: (cfg: any) => new Promise((resolve) => {
+      authWithOAuth2: (cfg: any) => new Promise((resolve, reject) => {
         const idx = pending.length;
-        pending.push({ cfg, resolve, fire: () => cfg.urlCallback(`https://p.test/auth?state=${idx}`) });
+        pending.push({ cfg, resolve, reject, fire: () => cfg.urlCallback(`https://p.test/auth?state=${idx}`) });
       }),
     }),
   };
@@ -281,7 +281,7 @@ test('the superseded promise settles even when cancelRequest does nothing', asyn
   assert.equal(((await first) as any).token, 'new');
   assert.equal(((await second) as any).token, 'new');
   // late rejection of the abandoned login() must not surface
-  pending[0].resolve({ token: 'old' });
+  pending[0].reject(new Error('late abort'));
   await new Promise((r) => setTimeout(r, 5));
 });
 
@@ -304,4 +304,24 @@ test('a different popupName closes the superseded popup, the same name keeps it'
   assert.equal(c.closed, false);
   m2.pending[1].resolve({ token: 't' });
   await Promise.all([third, fourth]);
+});
+
+test('a fixed requestKey works across a supersede (cancel happens before the new registration)', async () => {
+  fakeWindow([newPopup(), newPopup()]);
+  // like the SDK: controllers are keyed by requestKey; cancel aborts whatever is registered under it
+  const controllers = new Map<string, (e: unknown) => void>();
+  const pb = {
+    cancelRequest: (key: string) => { controllers.get(key)?.(new ClientResponseError({ isAbort: true })); controllers.delete(key); },
+    collection: () => ({
+      authWithOAuth2: (cfg: any) => new Promise((resolve, reject) => {
+        controllers.get(cfg.requestKey)?.(new ClientResponseError({ isAbort: true })); // SDK auto-cancels same key
+        controllers.set(cfg.requestKey, reject);
+        setTimeout(() => resolve({ token: 'ok' }), 5);
+      }),
+    }),
+  } as any;
+  const first = loginWithOAuth2Popup(pb, { requestKey: 'google-login' });
+  const second = loginWithOAuth2Popup(pb, { requestKey: 'google-login' });
+  assert.equal(((await second) as any).token, 'ok');
+  assert.equal(((await first) as any).token, 'ok');
 });

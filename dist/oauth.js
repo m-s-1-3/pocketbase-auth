@@ -56,6 +56,13 @@ export function loginWithOAuth2Popup(pb, options = {}) {
         supersede,
     };
     current = attempt;
+    if (previous) {
+        // Cancel before the new login registers its request: with a fixed
+        // requestKey the SDK keys its abort controllers by that key, so a later
+        // cancel would abort the new request instead of the old one.
+        previous.superseded = true;
+        previous.pb.cancelRequest(previous.key);
+    }
     // login() opens the popup synchronously; a late rejection of an abandoned
     // login() is handled by the race, so it never goes unhandled.
     const ownLogin = login(pb, options, attempt).catch((err) => {
@@ -68,13 +75,10 @@ export function loginWithOAuth2Popup(pb, options = {}) {
         .finally(() => { if (current === attempt)
         current = null; });
     if (previous) {
-        previous.superseded = true;
         previous.supersede(run);
         // Same-named windows are reused by the new attempt; others would be orphaned.
         if (previous.popupName !== attempt.popupName)
             previous.popup?.close();
-        // Lets the SDK drop its realtime subscription (no-op without auto-cancellation).
-        previous.pb.cancelRequest(previous.key);
     }
     return run;
 }
