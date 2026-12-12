@@ -1,0 +1,58 @@
+[
+  {
+    "tool": "gitleaks",
+    "status": "ran",
+    "note": "",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "semgrep",
+    "status": "ran",
+    "note": "",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "phpstan",
+    "status": "skipped",
+    "note": "not applicable: no phpstan.neon(.dist)",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "composer-audit",
+    "status": "skipped",
+    "note": "not applicable: no composer.lock",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "npm-audit",
+    "status": "ran",
+    "note": "lockfiles: package-lock.json; against https://registry.npmjs.org/, repository .npmrc ignored",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "osv-scanner",
+    "status": "ran",
+    "note": "lockfiles: package-lock.json; not covered: vendored C/C++ code, untracked files",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "dart-analyze",
+    "status": "skipped",
+    "note": "not applicable: no pubspec.yaml",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  },
+  {
+    "tool": "mcp-pinning",
+    "status": "ran",
+    "note": "",
+    "findings": 0,
+    "run": "6d97962e77f5-361e369d"
+  }
+]

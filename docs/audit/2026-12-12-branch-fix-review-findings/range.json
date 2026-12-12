@@ -1,0 +1,26 @@
+{
+  "scope": "branch",
+  "ref": "fix/review-findings",
+  "label": "branch-fix-review-findings",
+  "base": "a805e233320732b8f0f483ef47de9e45806f1d75",
+  "target": "6d97962e77f54ce0c1cc80b3b1187a5729f468b0",
+  "full": false,
+  "files": [
+    "README.md",
+    "dist/index.d.ts",
+    "dist/oauth.d.ts",
+    "dist/oauth.js",
+    "docs/audit/2026-12-12-v0.1.0-76d3f8e1.md",
+    "docs/audit/2026-12-12-v0.1.0/.gitignore",
+    "docs/audit/2026-12-12-v0.1.0/range.json",
+    "docs/audit/2026-12-12-v0.1.0/review.md",
+    "docs/audit/2026-12-12-v0.1.0/scanners.json",
+    "docs/audit/2026-12-12-v0.1.0/security.md",
+    "package.json",
+    "src/index.ts",
+    "src/oauth.ts",
+    "test/auth.test.ts",
+    "test/dist.test.ts"
+  ],
+  "run": "6d97962e77f5-361e369d"
+}
