@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 // dist/ is committed so consumers need no build step; it must match src/.
-test('dist/ is up to date with src/ (run `npm run build` if this fails)', () => {
+test('dist/ is up to date with src/ (run `npm run compile` if this fails)', () => {
   const out = mkdtempSync(join(tmpdir(), 'pba-dist-'));
   execFileSync('node_modules/.bin/tsc', ['-p', 'tsconfig.json', '--outDir', out], { stdio: 'pipe' });
   const built = readdirSync(out).sort();

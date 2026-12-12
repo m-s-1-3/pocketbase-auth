@@ -4,6 +4,7 @@
   "description": "Google (OAuth2) login helpers for PocketBase — one framework-agnostic implementation for all apps.",
   "type": "module",
   "private": true,
+  "sideEffects": false,
   "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -18,12 +19,12 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "compile": "tsc -p tsconfig.json",
     "test": "tsx --test test/*.test.ts",
     "check:dist": "tsx --test test/dist.test.ts"
   },
   "peerDependencies": {
-    "pocketbase": ">=0.25"
+    "pocketbase": ">=0.25 <1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

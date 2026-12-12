@@ -3,7 +3,7 @@
 Google (OAuth2) login against PocketBase. **One** framework-agnostic
 implementation for every app (Nuxt/Vue, Angular, ...), instead of copies that
 drift apart. The only dependency is the `pocketbase` JS SDK (peer dependency,
-`>=0.25`); the package ships compiled ESM JavaScript plus `.d.ts` files, so no
+`>=0.25 <1`); the package ships compiled ESM JavaScript plus `.d.ts` files, so no
 build step is needed in the consumer.
 
 ## Installation
@@ -96,11 +96,11 @@ Show the Google button only when `(await fetchLoginOptions(pb)).google` is true.
 Node commands run in Docker only:
 
 ```
-docker run --rm -v "$PWD":/app -w /app node:22-alpine sh -c "npm install && npm test && npm run build"
+docker run --rm -v "$PWD":/app -w /app node:22-alpine sh -c "npm install && npm test && npm run compile"
 ```
 
 `dist/` is committed so consumers installing from git need no build. After
-changing `src/`, run `npm run build` and commit `dist/`; the test
+changing `src/`, run `npm run compile` and commit `dist/`; the test
 `test/dist.test.ts` (`npm run check:dist`) fails when `dist/` is stale.
 
 ## License
