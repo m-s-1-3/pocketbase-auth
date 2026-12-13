@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ClientResponseError } from 'pocketbase';
 import {
   withAccountChooser, loginOptions, fetchLoginOptions, loginWithOAuth2Popup,
-  loginErrorMessage, PopupBlockedError, POPUP_BLOCKED_MESSAGE,
+  loginErrorMessage, PopupBlockedError, POPUP_BLOCKED_MESSAGE, PopupClosedError, POPUP_CLOSED_MESSAGE,
 } from '../src/index';
 
 type Popup = { location: { href: string }; closed: boolean; close(): void };
@@ -326,32 +326,59 @@ test('a fixed requestKey works across a supersede (cancel happens before the new
   assert.equal(((await first) as any).token, 'ok');
 });
 
-test('a popup closed before the provider URL arrives falls back to a second window.open', async () => {
+test('a popup closed before the provider URL arrives rejects with PopupClosedError, no second window', async () => {
   const closed = newPopup();
-  const fresh = newPopup();
-  const calls = fakeWindow([closed, fresh]);
+  const calls = fakeWindow([closed, newPopup()]);
   const { pb, pending } = manualPb();
-  const p = loginWithOAuth2Popup(pb);
-  closed.closed = true;
-  pending[0].fire();
-  assert.equal(calls.length, 2);
-  assert.match(String(calls[1][0]), /^https:\/\/p\.test\/auth/);
-  assert.equal(closed.location.href, '');
-  pending[0].resolve({ token: 't' });
-  assert.equal(((await p) as any).token, 't');
-});
-
-test('a closed popup that cannot be reopened throws PopupBlockedError', async () => {
-  const closed = newPopup();
-  fakeWindow([closed, null]);
-  const { pb, pending } = manualPb();
-  const p = loginWithOAuth2Popup(pb);
+  const cancelled: string[] = [];
+  pb.cancelRequest = (k: string) => { cancelled.push(k); };
+  const p = loginWithOAuth2Popup(pb, { requestKey: 'kc' });
   closed.closed = true;
   let thrown: unknown;
   try { pending[0].fire(); } catch (e) { thrown = e; }
-  assert.ok(thrown instanceof PopupBlockedError);
+  assert.ok(thrown instanceof PopupClosedError);
   pending[0].reject(new ClientResponseError(thrown));
-  await assert.rejects(p, PopupBlockedError);
+  await assert.rejects(p, PopupClosedError);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(cancelled, ['kc']);
+});
+
+test('late urlCallback after abort or timeout does not reopen or hijack a window', async () => {
+  for (const mode of ['abort', 'timeout'] as const) {
+    const popup = newPopup();
+    const calls = fakeWindow([popup, newPopup()]);
+    const { pb, pending } = manualPb();
+    const ac = new AbortController();
+    const p = loginWithOAuth2Popup(pb, mode === 'abort' ? { signal: ac.signal } : { timeoutMs: 5 });
+    if (mode === 'abort') ac.abort();
+    await assert.rejects(p);
+    assert.equal(popup.closed, true);
+    pending[0].fire(); // SDK still delivers the URL
+    assert.equal(calls.length, 1);
+    assert.equal(popup.location.href, '');
+  }
+});
+
+test('late urlCallback of an aborted attempt does not touch a newer attempt owning the named window', async () => {
+  const hrefs: string[] = [];
+  const shared = { closed: false, close() { this.closed = true; }, location: { set href(v: string) { hrefs.push(v); } } };
+  const calls: unknown[][] = [];
+  (globalThis as any).window = { open: (...a: unknown[]) => { calls.push(a); return shared; } };
+  const { pb, pending } = manualPb();
+  const ac = new AbortController();
+  const first = loginWithOAuth2Popup(pb, { signal: ac.signal });
+  ac.abort();
+  await assert.rejects(first);
+  shared.closed = false; // the newer attempt reuses the named window
+  const second = loginWithOAuth2Popup(pb);
+  pending[0].fire(); // late URL of the aborted attempt
+  assert.equal(calls.length, 2);
+  assert.deepEqual(hrefs, []);
+  pending[1].fire();
+  assert.equal(hrefs.length, 1);
+  assert.match(hrefs[0], /state=1&/);
+  pending[1].resolve({ token: 't' });
+  await second;
 });
 
 // --- signal / timeoutMs ---
@@ -420,4 +447,8 @@ test('aborting the signal of a superseded attempt does not cancel the newer one'
   pending[1].resolve({ token: 'new' });
   assert.equal(((await second) as any).token, 'new');
   assert.equal(((await first) as any).token, 'new');
+});
+
+test('POPUP_CLOSED_MESSAGE is German', () => {
+  assert.equal(POPUP_CLOSED_MESSAGE, 'Das Anmeldefenster wurde geschlossen. Bitte erneut anmelden.');
 });

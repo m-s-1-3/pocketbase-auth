@@ -64,7 +64,8 @@ type AuthResult = RecordAuthResponse<RecordModel>;
  * opened synchronously here because Safari blocks popups opened later. The
  * provider URL is put into the popup once PocketBase has it. On failure the
  * popup is closed and the error is rethrown (a `PopupBlockedError` when the
- * browser allowed no window at all).
+ * browser allowed no window at all, a `PopupClosedError` when the user closed
+ * the blank popup before the provider URL arrived).
  *
  * A new call supersedes a login that is still pending (double click, or the
  * user closed the popup and clicks again): the old request is cancelled with

@@ -1,6 +1,6 @@
 import type PocketBase from 'pocketbase';
 import type { RecordAuthResponse, RecordModel } from 'pocketbase';
-import { PopupBlockedError } from './loginError.js';
+import { PopupBlockedError, PopupClosedError } from './loginError.js';
 
 /** Google picks the browser's active account unless asked otherwise. */
 export function withAccountChooser(authUrl: string): string {
@@ -76,6 +76,8 @@ interface Attempt {
   popupName: string;
   popup: Window | null;
   superseded: boolean;
+  /** Set when the attempt was aborted or timed out; late SDK callbacks are ignored. */
+  done: boolean;
   /** Settles this attempt's outer promise with the newer attempt's result. */
   supersede: (newer: Promise<AuthResult>) => void;
   /** Rejects this attempt's outer promise (abort / timeout). */
@@ -92,7 +94,8 @@ let keySeq = 0;
  * opened synchronously here because Safari blocks popups opened later. The
  * provider URL is put into the popup once PocketBase has it. On failure the
  * popup is closed and the error is rethrown (a `PopupBlockedError` when the
- * browser allowed no window at all).
+ * browser allowed no window at all, a `PopupClosedError` when the user closed
+ * the blank popup before the provider URL arrived).
  *
  * A new call supersedes a login that is still pending (double click, or the
  * user closed the popup and clicks again): the old request is cancelled with
@@ -127,6 +130,7 @@ export function loginWithOAuth2Popup(
     popupName: options.popupName ?? 'oauth2-popup',
     popup: null,
     superseded: false,
+    done: false,
     supersede,
     fail,
   };
@@ -149,7 +153,8 @@ export function loginWithOAuth2Popup(
   // An abort of a superseded attempt must not touch the newer one, which may
   // share the same requestKey.
   const abort = (reason: unknown) => {
-    if (attempt.superseded) return;
+    if (attempt.superseded || attempt.done) return;
+    attempt.done = true;
     fail(reason);
     attempt.popup?.close();
     pb.cancelRequest(attempt.key);
@@ -191,12 +196,15 @@ async function login(pb: PocketBase, options: OAuth2PopupOptions, attempt: Attem
       provider,
       requestKey,
       urlCallback: (url) => {
-        // An abandoned attempt must not steer the window a newer one uses.
-        if (attempt.superseded) return;
+        // An abandoned, aborted or settled attempt must not steer the window
+        // a newer one uses (the SDK may still call this after a cancel).
+        if (attempt.superseded || attempt.done || current !== attempt) return;
         const target = selectAccount ? withAccountChooser(url) : url;
-        // `closed` is reliable here: the popup is still the same-origin blank
-        // window. A popup the user already closed cannot be navigated.
-        if (attempt.popup && !attempt.popup.closed) {
+        if (attempt.popup) {
+          // `closed` is reliable here: the popup is still the same-origin blank
+          // window. A second window.open would run outside the click and be
+          // blocked, so a closed popup ends the attempt.
+          if (attempt.popup.closed) throw new PopupClosedError();
           attempt.popup.location.href = target;
           return;
         }
@@ -210,7 +218,8 @@ async function login(pb: PocketBase, options: OAuth2PopupOptions, attempt: Attem
     if (!attempt.superseded) attempt.popup?.close();
     // The SDK wraps whatever urlCallback throws in a ClientResponseError.
     const cause = (err as { originalError?: unknown } | null)?.originalError;
-    if (cause instanceof PopupBlockedError) throw cause;
+    if (cause instanceof PopupClosedError && !attempt.superseded) pb.cancelRequest(requestKey);
+    if (cause instanceof PopupBlockedError || cause instanceof PopupClosedError) throw cause;
     throw err;
   }
 }

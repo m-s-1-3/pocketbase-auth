@@ -12,6 +12,17 @@ export class PopupBlockedError extends Error {
   }
 }
 
+/** Shown when the user closed the sign-in window before the provider page loaded. */
+export const POPUP_CLOSED_MESSAGE = 'Das Anmeldefenster wurde geschlossen. Bitte erneut anmelden.';
+
+/** Thrown by `loginWithOAuth2Popup` when the popup was closed before the provider URL arrived. */
+export class PopupClosedError extends Error {
+  constructor() {
+    super('The sign-in popup was closed before the provider URL arrived.');
+    this.name = 'PopupClosedError';
+  }
+}
+
 /**
  * The German text for a failed login. 400 means wrong credentials only when
  * the user typed some. For a `PopupBlockedError` use `POPUP_BLOCKED_MESSAGE`.

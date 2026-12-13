@@ -24,6 +24,7 @@ All exports come from `@ms/pocketbase-auth`.
 | `loginWithOAuth2Popup(pb, options?)` | popup login, returns PocketBase's auth result; on error closes the popup and rethrows |
 | `loginErrorMessage(method: 'google' \| 'password', status?: number): string` | German user-facing text for a failed login (403, 400 with password, otherwise generic) |
 | `POPUP_BLOCKED_MESSAGE`, `PopupBlockedError` | German text and error class for a browser that allows no popup at all |
+| `POPUP_CLOSED_MESSAGE`, `PopupClosedError` | German text and error class for a popup the user closed before the provider page loaded |
 
 `loginWithOAuth2Popup` options: `provider` (`'google'`), `collection`
 (`'users'`), `selectAccount` (`true`), `popupName` (`'oauth2-popup'`),
@@ -62,8 +63,13 @@ popup is closed and the promise rejects, also with
 An already aborted signal rejects immediately without opening a popup. The
 signal or timer of a superseded attempt is ignored, so it never cancels the
 newer login, even when both share a fixed `requestKey`. If the user closes
-the still blank popup before PocketBase delivers the provider URL, a second
-`window.open` is tried (`PopupBlockedError` if that fails).
+the still blank popup before PocketBase delivers the provider URL, the
+attempt is cancelled and rejects with `PopupClosedError` (show
+`POPUP_CLOSED_MESSAGE`); no second window is opened, because that would
+happen outside the click and be blocked. Only when the very first
+`window.open` returned nothing is a second one tried (`PopupBlockedError` if
+that fails too). A late provider URL after an abort, timeout or supersede is
+ignored and never opens or navigates a window.
 
 Each call uses its own unique request key (or your `requestKey`, which you can
 still pass to `pb.cancelRequest` yourself), so a login never auto-cancels
