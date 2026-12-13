@@ -1,0 +1,24 @@
+{
+  "scope": "tag",
+  "ref": "v0.1.1",
+  "label": "v0.1.1",
+  "base": "b6e79224af9bc13e4649e7a844864af8b538c500",
+  "target": "2dd642671929d09ba2832ada3cd7b8aec540db1d",
+  "full": false,
+  "files": [
+    "README.md",
+    "dist/index.d.ts",
+    "dist/index.js",
+    "dist/loginError.d.ts",
+    "dist/loginError.js",
+    "dist/oauth.d.ts",
+    "dist/oauth.js",
+    "package-lock.json",
+    "package.json",
+    "src/index.ts",
+    "src/loginError.ts",
+    "src/oauth.ts",
+    "test/auth.test.ts"
+  ],
+  "run": "2dd642671929-8ab025a4"
+}
