@@ -81,7 +81,10 @@ Vue / Nuxt:
 
 ```vue
 <script setup lang="ts">
-import { loginWithOAuth2Popup, loginErrorMessage, PopupBlockedError, POPUP_BLOCKED_MESSAGE } from '@ms/pocketbase-auth';
+import {
+  loginWithOAuth2Popup, loginErrorMessage,
+  PopupBlockedError, POPUP_BLOCKED_MESSAGE, PopupClosedError, POPUP_CLOSED_MESSAGE,
+} from '@ms/pocketbase-auth';
 
 const { $pb } = useNuxtApp();
 const error = ref('');
@@ -94,7 +97,9 @@ async function loginWithGoogle() {
   } catch (err) {
     error.value = err instanceof PopupBlockedError
       ? POPUP_BLOCKED_MESSAGE
-      : loginErrorMessage('google', (err as { status?: number }).status);
+      : err instanceof PopupClosedError
+        ? POPUP_CLOSED_MESSAGE
+        : loginErrorMessage('google', (err as { status?: number }).status);
   }
 }
 </script>
@@ -103,7 +108,10 @@ async function loginWithGoogle() {
 Angular:
 
 ```ts
-import { loginWithOAuth2Popup, loginErrorMessage, PopupBlockedError, POPUP_BLOCKED_MESSAGE } from '@ms/pocketbase-auth';
+import {
+  loginWithOAuth2Popup, loginErrorMessage,
+  PopupBlockedError, POPUP_BLOCKED_MESSAGE, PopupClosedError, POPUP_CLOSED_MESSAGE,
+} from '@ms/pocketbase-auth';
 
 async loginWithGoogle() {                 // bound to (click)
   this.error.set('');
@@ -113,7 +121,9 @@ async loginWithGoogle() {                 // bound to (click)
   } catch (err) {
     this.error.set(err instanceof PopupBlockedError
       ? POPUP_BLOCKED_MESSAGE
-      : loginErrorMessage('google', (err as { status?: number }).status));
+      : err instanceof PopupClosedError
+        ? POPUP_CLOSED_MESSAGE
+        : loginErrorMessage('google', (err as { status?: number }).status));
   }
 }
 ```
