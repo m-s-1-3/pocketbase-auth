@@ -325,3 +325,99 @@ test('a fixed requestKey works across a supersede (cancel happens before the new
   assert.equal(((await second) as any).token, 'ok');
   assert.equal(((await first) as any).token, 'ok');
 });
+
+test('a popup closed before the provider URL arrives falls back to a second window.open', async () => {
+  const closed = newPopup();
+  const fresh = newPopup();
+  const calls = fakeWindow([closed, fresh]);
+  const { pb, pending } = manualPb();
+  const p = loginWithOAuth2Popup(pb);
+  closed.closed = true;
+  pending[0].fire();
+  assert.equal(calls.length, 2);
+  assert.match(String(calls[1][0]), /^https:\/\/p\.test\/auth/);
+  assert.equal(closed.location.href, '');
+  pending[0].resolve({ token: 't' });
+  assert.equal(((await p) as any).token, 't');
+});
+
+test('a closed popup that cannot be reopened throws PopupBlockedError', async () => {
+  const closed = newPopup();
+  fakeWindow([closed, null]);
+  const { pb, pending } = manualPb();
+  const p = loginWithOAuth2Popup(pb);
+  closed.closed = true;
+  let thrown: unknown;
+  try { pending[0].fire(); } catch (e) { thrown = e; }
+  assert.ok(thrown instanceof PopupBlockedError);
+  pending[0].reject(new ClientResponseError(thrown));
+  await assert.rejects(p, PopupBlockedError);
+});
+
+// --- signal / timeoutMs ---
+
+test('an aborting signal cancels the request and rejects, even if cancelRequest does nothing', async () => {
+  const popup = newPopup();
+  fakeWindow([popup]);
+  const cancelled: string[] = [];
+  const { pb } = manualPb();
+  pb.cancelRequest = (k: string) => { cancelled.push(k); };
+  const ac = new AbortController();
+  const p = loginWithOAuth2Popup(pb, { signal: ac.signal, requestKey: 'k1' });
+  ac.abort();
+  await assert.rejects(p, (e: any) => e.name === 'AbortError');
+  assert.deepEqual(cancelled, ['k1']);
+  assert.equal(popup.closed, true);
+});
+
+test('an already aborted signal rejects without opening a popup', async () => {
+  const calls = fakeWindow([newPopup()]);
+  const { pb } = manualPb();
+  const ac = new AbortController();
+  ac.abort(new Error('nope'));
+  await assert.rejects(loginWithOAuth2Popup(pb, { signal: ac.signal }), /nope/);
+  assert.equal(calls.length, 0);
+});
+
+test('timeoutMs rejects with a TimeoutError and cancels the request', async () => {
+  const popup = newPopup();
+  fakeWindow([popup]);
+  const cancelled: string[] = [];
+  const { pb } = manualPb();
+  pb.cancelRequest = (k: string) => { cancelled.push(k); };
+  const p = loginWithOAuth2Popup(pb, { timeoutMs: 10, requestKey: 'k2' });
+  await assert.rejects(p, (e: any) => e.name === 'TimeoutError');
+  assert.deepEqual(cancelled, ['k2']);
+  assert.equal(popup.closed, true);
+});
+
+test('timer and listener are cleaned up after success', async () => {
+  fakeWindow([newPopup()]);
+  const { pb, pending } = manualPb();
+  const cancelled: string[] = [];
+  pb.cancelRequest = (k: string) => { cancelled.push(k); };
+  const ac = new AbortController();
+  const p = loginWithOAuth2Popup(pb, { signal: ac.signal, timeoutMs: 20 });
+  pending[0].resolve({ token: 't' });
+  await p;
+  ac.abort();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(cancelled, []);
+});
+
+test('aborting the signal of a superseded attempt does not cancel the newer one', async () => {
+  fakeWindow([newPopup(), newPopup()]);
+  const { pb, pending } = manualPb();
+  const cancelled: string[] = [];
+  pb.cancelRequest = (k: string) => { cancelled.push(k); };
+  const ac = new AbortController();
+  const first = loginWithOAuth2Popup(pb, { signal: ac.signal, timeoutMs: 15, requestKey: 'same' });
+  const second = loginWithOAuth2Popup(pb, { requestKey: 'same' });
+  assert.deepEqual(cancelled, ['same']); // only the supersede cancel
+  ac.abort();
+  await new Promise((r) => setTimeout(r, 30)); // also outlives the old timer
+  assert.deepEqual(cancelled, ['same']);
+  pending[1].resolve({ token: 'new' });
+  assert.equal(((await second) as any).token, 'new');
+  assert.equal(((await first) as any).token, 'new');
+});

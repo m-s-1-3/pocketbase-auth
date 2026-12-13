@@ -38,15 +38,22 @@ let keySeq = 0;
  * on its own, but the earlier promise still settles with the newer result.
  *
  * If the user closes the popup, the promise does NOT settle (the SDK gives no
- * signal for that); a new click supersedes it, or call
- * `pb.cancelRequest(requestKey)` with your own `requestKey` (for example on a
- * timeout) to reject it. Each call uses its own request key, so a login never
- * auto-cancels unrelated requests such as `fetchLoginOptions`.
+ * signal for that); a new click supersedes it. To bound the wait pass
+ * `timeoutMs` and/or an `AbortSignal` (`signal`): on timeout or abort the
+ * request is cancelled, the popup closed and the promise rejects, even with
+ * `pb.autoCancellation(false)`. Each call uses its own request key (or your
+ * `requestKey`), so a login never auto-cancels unrelated requests such as
+ * `fetchLoginOptions`.
  */
 export function loginWithOAuth2Popup(pb, options = {}) {
+    const { signal, timeoutMs } = options;
+    if (signal?.aborted)
+        return Promise.reject(signal.reason);
     const previous = current;
     let supersede;
+    let fail;
     const supersededBy = new Promise((resolve) => { supersede = resolve; });
+    const failed = new Promise((_, reject) => { fail = reject; });
     const attempt = {
         key: options.requestKey ?? `oauth2-popup-${++keySeq}`,
         pb,
@@ -54,6 +61,7 @@ export function loginWithOAuth2Popup(pb, options = {}) {
         popup: null,
         superseded: false,
         supersede,
+        fail,
     };
     current = attempt;
     if (previous) {
@@ -71,9 +79,28 @@ export function loginWithOAuth2Popup(pb, options = {}) {
             return supersededBy;
         throw err;
     });
-    const run = Promise.race([ownLogin, supersededBy])
-        .finally(() => { if (current === attempt)
-        current = null; });
+    let timer;
+    // An abort of a superseded attempt must not touch the newer one, which may
+    // share the same requestKey.
+    const abort = (reason) => {
+        if (attempt.superseded)
+            return;
+        fail(reason);
+        attempt.popup?.close();
+        pb.cancelRequest(attempt.key);
+    };
+    const onAbort = () => abort(signal?.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (timeoutMs !== undefined) {
+        timer = setTimeout(() => abort(new DOMException(`OAuth2 login timed out after ${timeoutMs} ms`, 'TimeoutError')), timeoutMs);
+    }
+    const run = Promise.race([ownLogin, supersededBy, failed])
+        .finally(() => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        if (current === attempt)
+            current = null;
+    });
     if (previous) {
         previous.supersede(run);
         // Same-named windows are reused by the new attempt; others would be orphaned.
@@ -95,7 +122,9 @@ async function login(pb, options, attempt) {
                 if (attempt.superseded)
                     return;
                 const target = selectAccount ? withAccountChooser(url) : url;
-                if (attempt.popup) {
+                // `closed` is reliable here: the popup is still the same-origin blank
+                // window. A popup the user already closed cannot be navigated.
+                if (attempt.popup && !attempt.popup.closed) {
                     attempt.popup.location.href = target;
                     return;
                 }

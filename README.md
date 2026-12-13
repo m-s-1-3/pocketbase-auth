@@ -9,7 +9,7 @@ build step is needed in the consumer.
 ## Installation
 
 ```json
-"@ms/pocketbase-auth": "git+https://github.com/m-s-1-3/pocketbase-auth.git#v0.1.0"
+"@ms/pocketbase-auth": "git+https://github.com/m-s-1-3/pocketbase-auth.git#v0.1.1"
 ```
 
 ## API
@@ -27,7 +27,8 @@ All exports come from `@ms/pocketbase-auth`.
 
 `loginWithOAuth2Popup` options: `provider` (`'google'`), `collection`
 (`'users'`), `selectAccount` (`true`), `popupName` (`'oauth2-popup'`),
-`popupFeatures` (`'width=520,height=640'`), `requestKey` (unique per call).
+`popupFeatures` (`'width=520,height=640'`), `requestKey` (unique per call),
+`signal` (`AbortSignal`), `timeoutMs`.
 `selectAccount` defaults to `true` only for the `google` provider.
 
 A new call supersedes a login that is still pending (double click, or the
@@ -45,12 +46,28 @@ opened after an await. The provider URL is put into the popup as soon as
 PocketBase has it. If the empty popup was blocked, a second `window.open` is
 tried; if that fails too, a `PopupBlockedError` is thrown.
 
-**If the user closes the popup, the promise never settles** (the SDK gives no
-signal for that), so do not lock the button forever: clicking again supersedes
-it. Alternatively pass your own `requestKey` and call
-`pb.cancelRequest(requestKey)` (for example on a timeout) to reject it. Each
-call uses its own unique key, so a login never auto-cancels unrelated requests
-such as `fetchLoginOptions`.
+**If the user closes the popup, the promise does not settle by itself** (the
+SDK gives no signal for that), so do not lock the button forever. Clicking
+again supersedes it. To bound the wait, pass `timeoutMs` and/or an
+`AbortSignal`:
+
+```ts
+await loginWithOAuth2Popup(pb, { timeoutMs: 120_000 });       // rejects with a TimeoutError
+await loginWithOAuth2Popup(pb, { signal: controller.signal }); // rejects with signal.reason
+```
+
+On timeout or abort the request is cancelled with `pb.cancelRequest`, the
+popup is closed and the promise rejects, also with
+`pb.autoCancellation(false)` (the rejection does not depend on the SDK).
+An already aborted signal rejects immediately without opening a popup. The
+signal or timer of a superseded attempt is ignored, so it never cancels the
+newer login, even when both share a fixed `requestKey`. If the user closes
+the still blank popup before PocketBase delivers the provider URL, a second
+`window.open` is tried (`PopupBlockedError` if that fails).
+
+Each call uses its own unique request key (or your `requestKey`, which you can
+still pass to `pb.cancelRequest` yourself), so a login never auto-cancels
+unrelated requests such as `fetchLoginOptions`.
 
 ## Usage
 

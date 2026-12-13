@@ -41,6 +41,20 @@ export interface OAuth2PopupOptions {
      * pending login with `pb.cancelRequest(key)` (the promise then rejects).
      */
     requestKey?: string;
+    /**
+     * Aborts a pending login (for example when the user closed the popup and
+     * you detect it, or on your own timeout). The request is cancelled with
+     * `pb.cancelRequest`, the popup is closed and the promise rejects with
+     * `signal.reason`. The promise rejects even with
+     * `pb.autoCancellation(false)`. An already aborted signal rejects at once
+     * without opening a popup. A signal of a superseded attempt is ignored.
+     */
+    signal?: AbortSignal;
+    /**
+     * Rejects with a `TimeoutError` (`DOMException`) and cancels the login
+     * after this many milliseconds. Same behaviour as `signal`.
+     */
+    timeoutMs?: number;
 }
 type AuthResult = RecordAuthResponse<RecordModel>;
 /**
@@ -61,10 +75,12 @@ type AuthResult = RecordAuthResponse<RecordModel>;
  * on its own, but the earlier promise still settles with the newer result.
  *
  * If the user closes the popup, the promise does NOT settle (the SDK gives no
- * signal for that); a new click supersedes it, or call
- * `pb.cancelRequest(requestKey)` with your own `requestKey` (for example on a
- * timeout) to reject it. Each call uses its own request key, so a login never
- * auto-cancels unrelated requests such as `fetchLoginOptions`.
+ * signal for that); a new click supersedes it. To bound the wait pass
+ * `timeoutMs` and/or an `AbortSignal` (`signal`): on timeout or abort the
+ * request is cancelled, the popup closed and the promise rejects, even with
+ * `pb.autoCancellation(false)`. Each call uses its own request key (or your
+ * `requestKey`), so a login never auto-cancels unrelated requests such as
+ * `fetchLoginOptions`.
  */
 export declare function loginWithOAuth2Popup(pb: PocketBase, options?: OAuth2PopupOptions): Promise<AuthResult>;
 export {};

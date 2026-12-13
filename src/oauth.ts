@@ -52,6 +52,20 @@ export interface OAuth2PopupOptions {
    * pending login with `pb.cancelRequest(key)` (the promise then rejects).
    */
   requestKey?: string;
+  /**
+   * Aborts a pending login (for example when the user closed the popup and
+   * you detect it, or on your own timeout). The request is cancelled with
+   * `pb.cancelRequest`, the popup is closed and the promise rejects with
+   * `signal.reason`. The promise rejects even with
+   * `pb.autoCancellation(false)`. An already aborted signal rejects at once
+   * without opening a popup. A signal of a superseded attempt is ignored.
+   */
+  signal?: AbortSignal;
+  /**
+   * Rejects with a `TimeoutError` (`DOMException`) and cancels the login
+   * after this many milliseconds. Same behaviour as `signal`.
+   */
+  timeoutMs?: number;
 }
 
 type AuthResult = RecordAuthResponse<RecordModel>;
@@ -64,6 +78,8 @@ interface Attempt {
   superseded: boolean;
   /** Settles this attempt's outer promise with the newer attempt's result. */
   supersede: (newer: Promise<AuthResult>) => void;
+  /** Rejects this attempt's outer promise (abort / timeout). */
+  fail: (reason: unknown) => void;
 }
 
 let current: Attempt | null = null;
@@ -87,18 +103,24 @@ let keySeq = 0;
  * on its own, but the earlier promise still settles with the newer result.
  *
  * If the user closes the popup, the promise does NOT settle (the SDK gives no
- * signal for that); a new click supersedes it, or call
- * `pb.cancelRequest(requestKey)` with your own `requestKey` (for example on a
- * timeout) to reject it. Each call uses its own request key, so a login never
- * auto-cancels unrelated requests such as `fetchLoginOptions`.
+ * signal for that); a new click supersedes it. To bound the wait pass
+ * `timeoutMs` and/or an `AbortSignal` (`signal`): on timeout or abort the
+ * request is cancelled, the popup closed and the promise rejects, even with
+ * `pb.autoCancellation(false)`. Each call uses its own request key (or your
+ * `requestKey`), so a login never auto-cancels unrelated requests such as
+ * `fetchLoginOptions`.
  */
 export function loginWithOAuth2Popup(
   pb: PocketBase,
   options: OAuth2PopupOptions = {},
 ): Promise<AuthResult> {
+  const { signal, timeoutMs } = options;
+  if (signal?.aborted) return Promise.reject(signal.reason);
   const previous = current;
   let supersede!: Attempt['supersede'];
+  let fail!: Attempt['fail'];
   const supersededBy = new Promise<AuthResult>((resolve) => { supersede = resolve; });
+  const failed = new Promise<never>((_, reject) => { fail = reject; });
   const attempt: Attempt = {
     key: options.requestKey ?? `oauth2-popup-${++keySeq}`,
     pb,
@@ -106,6 +128,7 @@ export function loginWithOAuth2Popup(
     popup: null,
     superseded: false,
     supersede,
+    fail,
   };
   current = attempt;
   if (previous) {
@@ -122,8 +145,29 @@ export function loginWithOAuth2Popup(
     if (attempt.superseded) return supersededBy;
     throw err;
   });
-  const run = Promise.race([ownLogin, supersededBy])
-    .finally(() => { if (current === attempt) current = null; });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // An abort of a superseded attempt must not touch the newer one, which may
+  // share the same requestKey.
+  const abort = (reason: unknown) => {
+    if (attempt.superseded) return;
+    fail(reason);
+    attempt.popup?.close();
+    pb.cancelRequest(attempt.key);
+  };
+  const onAbort = () => abort(signal?.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (timeoutMs !== undefined) {
+    timer = setTimeout(
+      () => abort(new DOMException(`OAuth2 login timed out after ${timeoutMs} ms`, 'TimeoutError')),
+      timeoutMs,
+    );
+  }
+  const run = Promise.race([ownLogin, supersededBy, failed])
+    .finally(() => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (current === attempt) current = null;
+    });
   if (previous) {
     previous.supersede(run);
     // Same-named windows are reused by the new attempt; others would be orphaned.
@@ -150,7 +194,9 @@ async function login(pb: PocketBase, options: OAuth2PopupOptions, attempt: Attem
         // An abandoned attempt must not steer the window a newer one uses.
         if (attempt.superseded) return;
         const target = selectAccount ? withAccountChooser(url) : url;
-        if (attempt.popup) {
+        // `closed` is reliable here: the popup is still the same-origin blank
+        // window. A popup the user already closed cannot be navigated.
+        if (attempt.popup && !attempt.popup.closed) {
           attempt.popup.location.href = target;
           return;
         }
